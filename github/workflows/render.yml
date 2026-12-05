@@ -1,0 +1,28 @@
+name: Render Roblox Short
+on:
+  workflow_dispatch:
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Unzip & Install
+        run: |
+          unzip -o "animated-shorts-kit-7pm-full-v1*.zip"
+          cd code && npm install --legacy-peer-deps
+      - name: Render Preview MP4
+        env:
+          VIDEO: 05_roblox_7pm
+          REMOTION_LOOK: lite
+        run: |
+          cd code
+          mkdir -p out
+          npx remotion render src/index.ts Preview out/7pm_preview.mp4 --codec h264 --crf 18 --gl=swangle --concurrency=2 --timeout=240000
+      - name: Upload MP4
+        uses: actions/upload-artifact@v4
+        with:
+          name: roblox-7pm-preview
+          path: code/out/7pm_preview.mp4
