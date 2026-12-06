@@ -11,7 +11,7 @@ jobs:
           node-version: '20'
       - name: Unzip & Install
         run: |
-          unzip -o "animated-shorts-kit-7pm-full-v5*.zip"
+          unzip -o "animated-shorts-kit-7pm-full-v6*.zip"
           cd code && npm install --legacy-peer-deps
       - name: Render Preview MP4
         env:
