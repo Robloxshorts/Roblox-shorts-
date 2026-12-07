@@ -1,4 +1,4 @@
-name: Render Roblox 3D Short (v10)
+name: Render Midnight Mirror Short (v1)
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
       mode:
         description: 'Choose mode: CheckFrames (2-3 mins), Preview (540p MP4), or Video (1080p Full HD MP4)'
         required: true
-        default: 'Video'
+        default: 'CheckFrames'
         type: choice
         options:
           - CheckFrames
@@ -31,9 +31,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y fonts-noto-core fonts-lohit-telu unzip
 
-      - name: Unzip v10 project
+      - name: Unzip mirror v1 project
         run: |
-          ZIP_FILE=$(ls animated-shorts-kit-7pm-full-v10*.zip | head -n 1)
+          ZIP_FILE=$(ls animated-shorts-kit-mirror-v1*.zip | head -n 1)
           echo "Using $ZIP_FILE"
           rm -rf work && mkdir -p work
           unzip -q "$ZIP_FILE" -d work
@@ -46,30 +46,30 @@ jobs:
         if: ${{ inputs.mode == 'CheckFrames' }}
         working-directory: work/code
         env:
-          VIDEO: 05_roblox_7pm
+          VIDEO: 06_roblox_mirror
         run: |
-          chmod +x check_frames.sh
-          ./check_frames.sh
+          chmod +x check_frames_mirror.sh
+          ./check_frames_mirror.sh
 
       - name: Render Full Video (Preview or 1080p)
         if: ${{ inputs.mode != 'CheckFrames' }}
         working-directory: work/code
         env:
-          VIDEO: 05_roblox_7pm
+          VIDEO: 06_roblox_mirror
         run: |
           mkdir -p out
-          npx remotion render src/index.ts "${{ inputs.mode }}" "out/05_roblox_7pm_v10_${{ inputs.mode }}.mp4" --gl=swangle --concurrency=1 --timeout=240000
+          npx remotion render src/index.ts "${{ inputs.mode }}" "out/06_roblox_mirror_v1_${{ inputs.mode }}.mp4" --gl=swangle --concurrency=1 --timeout=240000
 
       - name: Upload Check Frames
         if: ${{ inputs.mode == 'CheckFrames' }}
         uses: actions/upload-artifact@v4
         with:
-          name: 05_roblox_7pm_v10_check_frames
+          name: 06_roblox_mirror_v1_check_frames
           path: work/code/out/check_frames/*.png
 
       - name: Upload Rendered Video
         if: ${{ inputs.mode != 'CheckFrames' }}
         uses: actions/upload-artifact@v4
         with:
-          name: 05_roblox_7pm_v10_${{ inputs.mode }}
+          name: 06_roblox_mirror_v1_${{ inputs.mode }}
           path: work/code/out/*.mp4
