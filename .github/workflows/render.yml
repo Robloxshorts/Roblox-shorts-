@@ -1,4 +1,4 @@
-name: Render Midnight Mirror Short (v2)
+name: Render Midnight Mirror Short (v3)
 
 on:
   workflow_dispatch:
@@ -33,7 +33,7 @@ jobs:
 
       - name: Unzip mirror v1 project
         run: |
-          ZIP_FILE=$(ls animated-shorts-kit-mirror-v2*.zip | head -n 1)
+          ZIP_FILE=$(ls animated-shorts-kit-mirror-v3*.zip | head -n 1)
           echo "Using $ZIP_FILE"
           rm -rf work && mkdir -p work
           unzip -q "$ZIP_FILE" -d work
@@ -58,7 +58,7 @@ jobs:
           VIDEO: 06_roblox_mirror
         run: |
           mkdir -p out
-          npx remotion render src/index.ts "${{ inputs.mode }}" "out/06_roblox_mirror_v2_${{ inputs.mode }}.mp4" --gl=swangle --concurrency=1 --timeout=240000
+          npx remotion render src/index.ts "${{ inputs.mode }}" "out/06_roblox_mirror_v3_${{ inputs.mode }}.mp4" --gl=swangle --concurrency=1 --timeout=240000
 
       - name: Upload Check Frames
         if: ${{ inputs.mode == 'CheckFrames' }}
