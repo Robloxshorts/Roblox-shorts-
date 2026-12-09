@@ -1,4 +1,4 @@
-name: Render 13th Floor Elevator Short (v1)
+name: Render 13th Floor Elevator Short (v4)
 
 on:
   workflow_dispatch:
@@ -33,7 +33,7 @@ jobs:
       - name: Unzip elevator v1 project
         run: |
           rm -rf work && mkdir -p work
-          unzip -oq animated-shorts-kit-elevator-v1.zip -d work
+          unzip -oq animated-shorts-kit-elevator-v4.zip -d work
 
       - name: Install dependencies
         working-directory: work/code
@@ -49,7 +49,7 @@ jobs:
         working-directory: work/code
         run: |
           mkdir -p out
-          VIDEO=07_roblox_elevator npx remotion render src/index.ts ${{ github.event.inputs.mode }} out/elevator_v1_${{ github.event.inputs.mode }}.mp4 \
+          VIDEO=07_roblox_elevator npx remotion render src/index.ts ${{ github.event.inputs.mode }} out/elevator_v4_${{ github.event.inputs.mode }}.mp4 \
             --gl=swangle --concurrency=1 --timeout=240000
 
       - name: Upload Output Artifact
