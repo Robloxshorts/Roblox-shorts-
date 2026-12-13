@@ -1,12 +1,12 @@
-name: Render 13th Floor Elevator Short (v4)
+name: Render Number Above Head Short
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Run CheckFrames (2 mins) first, then Video (1080p)'
+        description: "Choose CheckFrames (~2m), Preview (540p), or Video (1080p Full)"
         required: true
-        default: 'CheckFrames'
+        default: "CheckFrames"
         type: choice
         options:
           - CheckFrames
@@ -17,46 +17,63 @@ jobs:
   render:
     runs-on: ubuntu-latest
     timeout-minutes: 350
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repo
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Install Telugu fonts & Chromium libs
+      - name: Install Telugu Fonts
         run: |
           sudo apt-get update
-          sudo apt-get install -y fonts-noto-core fonts-noto-extra fonts-lohit-telu unzip
-          fc-cache -fv
+          sudo apt-get install -y fonts-noto-core fonts-lohit-telu
+          fc-cache -f -v
 
-      - name: Unzip elevator v1 project
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Unzip newest kit
         run: |
-          rm -rf work && mkdir -p work
-          unzip -oq animated-shorts-kit-elevator-v4.zip -d work
+          ZIP_FILE=$(ls -t *.zip | head -n 1)
+          echo "Using zip: $ZIP_FILE"
+          unzip -o "$ZIP_FILE" -x ".github/*"
 
       - name: Install dependencies
-        working-directory: work/code
+        working-directory: code
         run: npm install --legacy-peer-deps
 
-      - name: Render 8 Key Check Frames (2-3 mins)
-        if: ${{ github.event.inputs.mode == 'CheckFrames' }}
-        working-directory: work/code
-        run: bash check_frames_elevator.sh
+      - name: Run CheckFrames (8 key stills ~2 mins)
+        if: ${{ inputs.mode == 'CheckFrames' }}
+        working-directory: code
+        run: bash check_frames_number.sh
 
-      - name: Render Full Video (Preview or 1080p)
-        if: ${{ github.event.inputs.mode != 'CheckFrames' }}
-        working-directory: work/code
+      - name: Render Preview (540p)
+        if: ${{ inputs.mode == 'Preview' }}
+        working-directory: code
         run: |
           mkdir -p out
-          VIDEO=07_roblox_elevator npx remotion render src/index.ts ${{ github.event.inputs.mode }} out/elevator_v4_${{ github.event.inputs.mode }}.mp4 \
+          VIDEO=08_roblox_number npx remotion render src/index.ts Preview out/number_preview.mp4 \
             --gl=swangle --concurrency=1 --timeout=240000
 
-      - name: Upload Output Artifact
+      - name: Render Full 1080p Video
+        if: ${{ inputs.mode == 'Video' }}
+        working-directory: code
+        run: |
+          mkdir -p out
+          VIDEO=08_roblox_number npx remotion render src/index.ts Video out/number_1080p.mp4 \
+            --gl=swangle --concurrency=1 --timeout=240000
+
+      - name: Upload CheckFrames Artifact
+        if: ${{ inputs.mode == 'CheckFrames' }}
         uses: actions/upload-artifact@v4
         with:
-          name: elevator-v1-${{ github.event.inputs.mode }}
-          path: |
-            work/code/out/check_frames
-            work/code/out/*.mp4
-            
+          name: number-check-frames
+          path: code/out/check_frames/
+
+      - name: Upload Video Artifact
+        if: ${{ inputs.mode != 'CheckFrames' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: number-${{ inputs.mode }}
+          path: code/out/*.mp4
