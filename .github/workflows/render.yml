@@ -1,10 +1,10 @@
-name: Render Number Above Head Short
+name: Render Shadow Horror Short
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Choose CheckFrames (~2m), Preview (540p), or Video (1080p Full)"
+        description: "What to render"
         required: true
         default: "CheckFrames"
         type: choice
@@ -22,58 +22,65 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Install Telugu Fonts
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y fonts-noto-core fonts-lohit-telu
-          fc-cache -f -v
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "20"
 
+      - name: Install Telugu & Noto fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-core fonts-lohit-telu fontconfig
+          fc-cache -fv
+
       - name: Unzip newest kit
         run: |
           ZIP_FILE=$(ls -t *.zip | head -n 1)
-          echo "Using zip: $ZIP_FILE"
-          unzip -o "$ZIP_FILE" -x ".github/*"
+          echo "Using ZIP: $ZIP_FILE"
+          unzip -o "$ZIP_FILE" -d work
 
       - name: Install dependencies
-        working-directory: code
-        run: npm install --legacy-peer-deps
+        working-directory: work/code
+        run: npm install --no-audit --no-fund
 
-      - name: Run CheckFrames (8 key stills ~2 mins)
+      - name: Render CheckFrames (8 key stills @ 540p)
         if: ${{ inputs.mode == 'CheckFrames' }}
-        working-directory: code
-        run: bash check_frames_number.sh
+        working-directory: work/code
+        run: bash check_frames_shadow.sh
 
-      - name: Render Preview (540p)
+      - name: Render Preview (540p MP4)
         if: ${{ inputs.mode == 'Preview' }}
-        working-directory: code
+        working-directory: work/code
         run: |
           mkdir -p out
-          VIDEO=08_roblox_number npx remotion render src/index.ts Preview out/number_preview.mp4 \
+          VIDEO=09_roblox_shadow npx remotion render src/index.ts Preview out/shadow_preview.mp4 \
             --gl=swangle --concurrency=1 --timeout=240000
 
-      - name: Render Full 1080p Video
+      - name: Render Final 1080p Video
         if: ${{ inputs.mode == 'Video' }}
-        working-directory: code
+        working-directory: work/code
         run: |
           mkdir -p out
-          VIDEO=08_roblox_number npx remotion render src/index.ts Video out/number_1080p.mp4 \
+          VIDEO=09_roblox_shadow npx remotion render src/index.ts Video out/shadow_1080p.mp4 \
             --gl=swangle --concurrency=1 --timeout=240000
 
       - name: Upload CheckFrames Artifact
         if: ${{ inputs.mode == 'CheckFrames' }}
         uses: actions/upload-artifact@v4
         with:
-          name: number-check-frames
-          path: code/out/check_frames/
+          name: shadow-check-frames
+          path: work/code/out/check_frames/*.png
 
-      - name: Upload Video Artifact
-        if: ${{ inputs.mode != 'CheckFrames' }}
+      - name: Upload Preview Video Artifact
+        if: ${{ inputs.mode == 'Preview' }}
         uses: actions/upload-artifact@v4
         with:
-          name: number-${{ inputs.mode }}
-          path: code/out/*.mp4
+          name: shadow-preview-mp4
+          path: work/code/out/shadow_preview.mp4
+
+      - name: Upload Final 1080p Video Artifact
+        if: ${{ inputs.mode == 'Video' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadow-final-1080p-mp4
+          path: work/code/out/shadow_1080p.mp4
