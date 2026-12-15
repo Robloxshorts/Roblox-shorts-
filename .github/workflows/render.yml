@@ -1,15 +1,15 @@
-name: Render Shadow Horror Short
+name: Render Blocky Studio Ep10
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "What to render"
+        description: "Render mode"
         required: true
-        default: "CheckFrames"
+        default: "Storyboard"
         type: choice
         options:
-          - CheckFrames
+          - Storyboard
           - Preview
           - Video
 
@@ -22,65 +22,94 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js 20
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: 20
 
-      - name: Install Telugu & Noto fonts
+      - name: Install system deps & Telugu fonts
         run: |
           sudo apt-get update
-          sudo apt-get install -y fonts-noto-core fonts-lohit-telu fontconfig
+          sudo apt-get install -y ffmpeg unzip fonts-noto-core fonts-lohit-telu python3-numpy python3-opencv
           fc-cache -fv
 
-      - name: Unzip newest kit
+      - name: Extract latest studio zip
         run: |
           ZIP_FILE=$(ls -t *.zip | head -n 1)
-          echo "Using ZIP: $ZIP_FILE"
-          unzip -o "$ZIP_FILE" -d work
+          echo "Using zip: $ZIP_FILE"
+          mkdir -p studio
+          unzip -o "$ZIP_FILE" -d studio
 
-      - name: Install dependencies
-        working-directory: work/code
-        run: npm install --no-audit --no-fund
+      - name: Install npm dependencies
+        working-directory: studio
+        run: npm install
 
-      - name: Render CheckFrames (8 key stills @ 540p)
-        if: ${{ inputs.mode == 'CheckFrames' }}
-        working-directory: work/code
-        run: bash check_frames_shadow.sh
-
-      - name: Render Preview (540p MP4)
-        if: ${{ inputs.mode == 'Preview' }}
-        working-directory: work/code
+      - name: Build timeline & mix audio
+        working-directory: studio
         run: |
-          mkdir -p out
-          VIDEO=09_roblox_shadow npx remotion render src/index.ts Preview out/shadow_preview.mp4 \
+          npx tsx scripts/build-video.ts projects/ep10-off-button
+          mkdir -p public/audio out
+          python3 scripts/mix_audio.py \
+            projects/ep10-off-button/audio/narration.wav \
+            projects/ep10-off-button/words.json \
+            public/audio/ep10-off-button_mix.wav \
+            --sounds projects/ep10-off-button/sounds.json \
+            --bed-db 7 \
+            --sfx-dir sfx
+
+      - name: Render Storyboard & Cast Sheets
+        if: ${{ inputs.mode == 'Storyboard' }}
+        working-directory: studio
+        run: |
+          npx tsx scripts/sheet-props.ts projects/ep10-off-button sheet.cast
+          npx remotion still src/index.ts CastSheet out/cast.png \
+            --props=projects/ep10-off-button/sheet.json \
+            --gl=swangle --timeout=240000
+
+          npx tsx scripts/sheet-props.ts projects/ep10-off-button sheet.faces
+          npx remotion still src/index.ts FaceSheet out/faces.png \
+            --props=projects/ep10-off-button/sheet.json \
+            --gl=swangle --timeout=240000
+
+          npx tsx scripts/storyboard.ts projects/ep10-off-button
+          npx remotion render src/index.ts Final out/ep10_board \
+            --props=projects/ep10-off-button/storyboard.json \
+            --sequence --image-format=jpeg --scale=0.5 \
             --gl=swangle --concurrency=1 --timeout=240000
 
-      - name: Render Final 1080p Video
-        if: ${{ inputs.mode == 'Video' }}
-        working-directory: work/code
+          python3 scripts/board_sheet.py \
+            projects/ep10-off-button out/ep10_board out/ep10_storyboard.jpg
+
+      - name: Render 540p Preview MP4
+        if: ${{ inputs.mode == 'Preview' }}
+        working-directory: studio
         run: |
-          mkdir -p out
-          VIDEO=09_roblox_shadow npx remotion render src/index.ts Video out/shadow_1080p.mp4 \
+          npx remotion render src/index.ts Final out/ep10_preview_540p.mp4 \
+            --props=projects/ep10-off-button/final.json \
+            --scale=0.5 --gl=swangle --concurrency=1 --timeout=240000
+
+      - name: Render Full 1080p Video MP4
+        if: ${{ inputs.mode == 'Video' }}
+        working-directory: studio
+        run: |
+          npx remotion render src/index.ts Final out/ep10_off_button_1080p.mp4 \
+            --props=projects/ep10-off-button/final.json \
             --gl=swangle --concurrency=1 --timeout=240000
 
-      - name: Upload CheckFrames Artifact
-        if: ${{ inputs.mode == 'CheckFrames' }}
+      - name: Upload Storyboard Artifacts
+        if: ${{ inputs.mode == 'Storyboard' }}
         uses: actions/upload-artifact@v4
         with:
-          name: shadow-check-frames
-          path: work/code/out/check_frames/*.png
+          name: ep10-storyboard-qa
+          path: |
+            studio/out/cast.png
+            studio/out/faces.png
+            studio/out/ep10_storyboard.jpg
+            studio/projects/ep10-off-button/beats.md
 
-      - name: Upload Preview Video Artifact
-        if: ${{ inputs.mode == 'Preview' }}
+      - name: Upload Video Artifact
+        if: ${{ inputs.mode != 'Storyboard' }}
         uses: actions/upload-artifact@v4
         with:
-          name: shadow-preview-mp4
-          path: work/code/out/shadow_preview.mp4
-
-      - name: Upload Final 1080p Video Artifact
-        if: ${{ inputs.mode == 'Video' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: shadow-final-1080p-mp4
-          path: work/code/out/shadow_1080p.mp4
+          name: ep10-video-${{ inputs.mode }}
+          path: studio/out/*.mp4
