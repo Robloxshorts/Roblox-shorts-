@@ -57,9 +57,10 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install dependencies
+      - name: Install dependencies & Telugu fonts
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64 || sudo apt-get install -y -qq ffmpeg libasound2
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-lohit-telu fonts-noto-core fontconfig libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64 || sudo apt-get install -y -qq ffmpeg fonts-lohit-telu fonts-noto-core fontconfig libasound2
+          fc-cache -fv >/dev/null 2>&1 || true
           npm install --no-audit --no-fund
           python3 -m pip install --quiet numpy pillow opencv-python-headless
 
