@@ -1,115 +1,138 @@
-name: Render Blocky Studio Ep10
+name: Render Blocky Studio Episode
 
 on:
   workflow_dispatch:
     inputs:
+      project:
+        description: "Project folder inside projects/ (leave blank for auto-detect)"
+        required: false
+        default: "ep11-power-academy"
+        type: string
       mode:
         description: "Render mode"
         required: true
-        default: "Storyboard"
+        default: "storyboard"
         type: choice
         options:
-          - Storyboard
-          - Preview
-          - Video
+          - storyboard
+          - preview
+          - full
 
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 360
 
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
+
+      - name: Unzip latest Blocky Studio package
+        run: |
+          ZIP_FILE=$(ls -t blocky-studio*.zip 2>/dev/null | head -n 1 || true)
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Extracting $ZIP_FILE..."
+            unzip -oq "$ZIP_FILE" -d .
+          else
+            echo "No blocky-studio*.zip found, using repo files directly."
+          fi
+
+      - name: Detect project name
+        id: proj
+        run: |
+          PROJ="${{ inputs.project }}"
+          if [ -z "$PROJ" ] || [ ! -d "projects/$PROJ" ]; then
+            PROJ=$(ls -1 projects | grep -v '^example$' | head -n 1)
+          fi
+          echo "Using project: $PROJ"
+          echo "name=$PROJ" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js 20
         uses: actions/setup-node@v4
         with:
           node-version: 20
 
-      - name: Install system deps & Telugu fonts
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg unzip fonts-noto-core fonts-lohit-telu python3-numpy python3-opencv
-          fc-cache -fv
+      - name: Setup Python & FFmpeg
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
 
-      - name: Extract latest studio zip
+      - name: Install dependencies
         run: |
-          ZIP_FILE=$(ls -t *.zip | head -n 1)
-          echo "Using zip: $ZIP_FILE"
-          mkdir -p studio
-          unzip -o "$ZIP_FILE" -d studio
-
-      - name: Install npm dependencies
-        working-directory: studio
-        run: npm install
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64 || sudo apt-get install -y -qq ffmpeg libasound2
+          npm install --no-audit --no-fund
+          python3 -m pip install --quiet numpy pillow
 
       - name: Build timeline & mix audio
-        working-directory: studio
         run: |
-          npx tsx scripts/build-video.ts projects/ep10-off-button
-          mkdir -p public/audio out
-          python3 scripts/mix_audio.py \
-            projects/ep10-off-button/audio/narration.wav \
-            projects/ep10-off-button/words.json \
-            public/audio/ep10-off-button_mix.wav \
-            --sounds projects/ep10-off-button/sounds.json \
-            --bed-db 7 \
-            --sfx-dir sfx
+          PROJ="${{ steps.proj.outputs.name }}"
+          npx tsx scripts/build-video.ts "projects/$PROJ"
+          AUDIO_IN=""
+          for f in "projects/$PROJ/audio/narration.mp3" "projects/$PROJ/audio/narration.wav"; do
+            if [ -f "$f" ]; then AUDIO_IN="$f"; break; fi
+          done
+          if [ -z "$AUDIO_IN" ]; then
+            echo "ERROR: No narration.mp3 or narration.wav in projects/$PROJ/audio/"
+            exit 1
+          fi
+          mkdir -p public
+          python3 scripts/mix_audio.py "$AUDIO_IN" "projects/$PROJ/words.json" public/mixed.wav --sounds "projects/$PROJ/sounds.json"
+          node -e '
+            const fs = require("fs");
+            const p = process.argv[1];
+            const mode = process.argv[2];
+            const d = JSON.parse(fs.readFileSync(p, "utf8"));
+            d.audio = "mixed.wav";
+            if (mode === "preview") { d.shots.width = 540; d.shots.height = 960; }
+            else { d.shots.width = 1080; d.shots.height = 1920; }
+            fs.writeFileSync(p, JSON.stringify(d, null, 1));
+          ' "projects/$PROJ/final.json" "${{ inputs.mode }}"
 
       - name: Render Storyboard & Cast Sheets
-        if: ${{ inputs.mode == 'Storyboard' }}
-        working-directory: studio
+        if: ${{ inputs.mode == 'storyboard' }}
         run: |
-          npx tsx scripts/sheet-props.ts projects/ep10-off-button sheet.cast
-          npx remotion still src/index.ts CastSheet out/cast.png \
-            --props=projects/ep10-off-button/sheet.json \
-            --gl=swangle --timeout=240000
-
-          npx tsx scripts/sheet-props.ts projects/ep10-off-button sheet.faces
-          npx remotion still src/index.ts FaceSheet out/faces.png \
-            --props=projects/ep10-off-button/sheet.json \
-            --gl=swangle --timeout=240000
-
-          npx tsx scripts/storyboard.ts projects/ep10-off-button
-          npx remotion render src/index.ts Final out/ep10_board \
-            --props=projects/ep10-off-button/storyboard.json \
-            --sequence --image-format=jpeg --scale=0.5 \
-            --gl=swangle --concurrency=1 --timeout=240000
-
-          python3 scripts/board_sheet.py \
-            projects/ep10-off-button out/ep10_board out/ep10_storyboard.jpg
+          PROJ="${{ steps.proj.outputs.name }}"
+          mkdir -p out
+          npx tsx scripts/storyboard.ts "projects/$PROJ"
+          node -e '
+            const fs = require("fs");
+            const p = process.argv[1];
+            const d = JSON.parse(fs.readFileSync(p, "utf8"));
+            d.shots.width = 540; d.shots.height = 960;
+            fs.writeFileSync(p, JSON.stringify(d));
+          ' "projects/$PROJ/storyboard.json"
+          npx remotion render src/index.ts Final "out/${PROJ}_board" --props="projects/$PROJ/storyboard.json" --sequence --image-format=jpeg --gl=swiftshader --concurrency=2 --timeout=120000
+          python3 scripts/board_sheet.py "projects/$PROJ" "out/${PROJ}_board" "out/${PROJ}_storyboard.jpg"
+          npx tsx scripts/sheet-props.ts "projects/$PROJ" sheet.cast
+          npx remotion still src/index.ts CastSheet "out/${PROJ}_cast.png" --props="projects/$PROJ/sheet.json" --gl=swiftshader --timeout=120000
 
       - name: Render 540p Preview MP4
-        if: ${{ inputs.mode == 'Preview' }}
-        working-directory: studio
+        if: ${{ inputs.mode == 'preview' }}
         run: |
-          npx remotion render src/index.ts Final out/ep10_preview_540p.mp4 \
-            --props=projects/ep10-off-button/final.json \
-            --scale=0.5 --gl=swangle --concurrency=1 --timeout=240000
+          PROJ="${{ steps.proj.outputs.name }}"
+          mkdir -p out
+          npx remotion render src/index.ts Final "out/${PROJ}_preview_540p.mp4" --props="projects/$PROJ/final.json" --gl=swiftshader --concurrency=2 --timeout=120000
 
       - name: Render Full 1080p Video MP4
-        if: ${{ inputs.mode == 'Video' }}
-        working-directory: studio
+        if: ${{ inputs.mode == 'full' }}
         run: |
-          npx remotion render src/index.ts Final out/ep10_off_button_1080p.mp4 \
-            --props=projects/ep10-off-button/final.json \
-            --gl=swangle --concurrency=1 --timeout=240000
+          PROJ="${{ steps.proj.outputs.name }}"
+          mkdir -p out
+          npx remotion render src/index.ts Final "out/${PROJ}_1080p.mp4" --props="projects/$PROJ/final.json" --gl=swiftshader --concurrency=2 --timeout=120000
 
       - name: Upload Storyboard Artifacts
-        if: ${{ inputs.mode == 'Storyboard' }}
+        if: ${{ inputs.mode == 'storyboard' }}
         uses: actions/upload-artifact@v4
         with:
-          name: ep10-storyboard-qa
+          name: ${{ steps.proj.outputs.name }}-storyboard
           path: |
-            studio/out/cast.png
-            studio/out/faces.png
-            studio/out/ep10_storyboard.jpg
-            studio/projects/ep10-off-button/beats.md
+            out/*_storyboard.jpg
+            out/*_cast.png
+            out/*_board/*.jpeg
 
       - name: Upload Video Artifact
-        if: ${{ inputs.mode != 'Storyboard' }}
+        if: ${{ inputs.mode != 'storyboard' }}
         uses: actions/upload-artifact@v4
         with:
-          name: ep10-video-${{ inputs.mode }}
-          path: studio/out/*.mp4
+          name: ${{ steps.proj.outputs.name }}-video
+          path: out/*.mp4
