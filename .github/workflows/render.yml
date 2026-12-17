@@ -101,24 +101,24 @@ jobs:
             d.shots.width = 540; d.shots.height = 960;
             fs.writeFileSync(p, JSON.stringify(d));
           ' "projects/$PROJ/storyboard.json"
-          npx remotion render src/index.ts Final "out/${PROJ}_board" --props="projects/$PROJ/storyboard.json" --sequence --image-format=jpeg --gl=swiftshader --concurrency=2 --timeout=120000
+          npx remotion render src/index.ts Final "out/${PROJ}_board" --props="projects/$PROJ/storyboard.json" --sequence --image-format=jpeg --gl=swangle --concurrency=2 --timeout=120000
           python3 scripts/board_sheet.py "projects/$PROJ" "out/${PROJ}_board" "out/${PROJ}_storyboard.jpg"
           npx tsx scripts/sheet-props.ts "projects/$PROJ" sheet.cast
-          npx remotion still src/index.ts CastSheet "out/${PROJ}_cast.png" --props="projects/$PROJ/sheet.json" --gl=swiftshader --timeout=120000
+          npx remotion still src/index.ts CastSheet "out/${PROJ}_cast.png" --props="projects/$PROJ/sheet.json" --gl=swangle --timeout=120000
 
       - name: Render 540p Preview MP4
         if: ${{ inputs.mode == 'preview' }}
         run: |
           PROJ="${{ steps.proj.outputs.name }}"
           mkdir -p out
-          npx remotion render src/index.ts Final "out/${PROJ}_preview_540p.mp4" --props="projects/$PROJ/final.json" --gl=swiftshader --concurrency=2 --timeout=120000
+          npx remotion render src/index.ts Final "out/${PROJ}_preview_540p.mp4" --props="projects/$PROJ/final.json" --gl=swangle --concurrency=2 --timeout=120000
 
       - name: Render Full 1080p Video MP4
         if: ${{ inputs.mode == 'full' }}
         run: |
           PROJ="${{ steps.proj.outputs.name }}"
           mkdir -p out
-          npx remotion render src/index.ts Final "out/${PROJ}_1080p.mp4" --props="projects/$PROJ/final.json" --gl=swiftshader --concurrency=2 --timeout=120000
+          npx remotion render src/index.ts Final "out/${PROJ}_1080p.mp4" --props="projects/$PROJ/final.json" --gl=swangle --concurrency=2 --timeout=120000
 
       - name: Upload Storyboard Artifacts
         if: ${{ inputs.mode == 'storyboard' }}
