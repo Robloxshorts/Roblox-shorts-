@@ -1,202 +1,162 @@
-name: Render Blocky Studio Episode
+name: Render Ep12 AURA I
 
 on:
   workflow_dispatch:
     inputs:
-      project:
-        description: "Project folder inside projects/ (leave blank for auto-detect)"
-        required: false
-        default: "ep11-power-academy"
-        type: string
       mode:
-        description: "Render mode"
+        description: "storyboard (fast preview) or full (1080p 4x parallel)"
         required: true
-        default: "full"
+        default: "storyboard"
         type: choice
         options:
           - storyboard
-          - preview
           - full
+      project:
+        description: "Project folder name inside projects/"
+        required: true
+        default: "ep12-aura-1"
+        type: string
 
 jobs:
-  # Fast single-runner job for Storyboard or 540p Preview
-  render-quick:
-    if: ${{ inputs.mode != 'full' }}
+  storyboard:
+    if: ${{ inputs.mode == 'storyboard' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
-      - name: Unzip latest package
+
+      - name: Unzip Studio Project
         run: |
-          ZIP_FILE=$(ls -t blocky-studio*.zip 2>/dev/null | head -n 1 || true)
-          if [ -n "$ZIP_FILE" ]; then unzip -oq "$ZIP_FILE" -d .; fi
-      - name: Detect project
-        id: proj
+          ZIP=$(ls -1 *.zip | head -n 1)
+          echo "Unzipping $ZIP"
+          unzip -q -o "$ZIP" -d studio
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Telugu Fonts & System Deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-lohit-telu fonts-noto-core fontconfig ffmpeg
+          fc-cache -fv
+
+      - name: Install Node & Python Deps
+        working-directory: studio
+        run: |
+          npm install --no-audit --no-fund
+          pip install -q numpy opencv-python-headless imageio-ffmpeg
+
+      - name: Build Storyboard & Cast
+        working-directory: studio
         run: |
           PROJ="${{ inputs.project }}"
-          if [ -z "$PROJ" ] || [ ! -d "projects/$PROJ" ]; then
-            PROJ=$(ls -1 projects | grep -v '^example$' | head -n 1)
-          fi
-          echo "name=$PROJ" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@v4
-        with: { node-version: 20 }
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.11" }
-      - name: Install dependencies & Telugu fonts
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-lohit-telu fonts-noto-core fontconfig libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64 || sudo apt-get install -y -qq ffmpeg fonts-lohit-telu fonts-noto-core fontconfig libasound2
-          fc-cache -fv >/dev/null 2>&1 || true
-          npm install --no-audit --no-fund
-          python3 -m pip install --quiet numpy pillow opencv-python-headless
-      - name: Build timeline & mix audio
-        run: |
-          PROJ="${{ steps.proj.outputs.name }}"
+          mkdir -p public/audio out/board
           npx tsx scripts/build-video.ts "projects/$PROJ"
-          AUDIO_IN=""
-          for f in "projects/$PROJ/audio/narration.mp3" "projects/$PROJ/audio/narration.wav"; do
-            if [ -f "$f" ]; then AUDIO_IN="$f"; break; fi
-          done
-          mkdir -p public
-          python3 scripts/mix_audio.py "$AUDIO_IN" "projects/$PROJ/words.json" public/mixed.wav --sounds "projects/$PROJ/sounds.json"
-          node -e '
-            const fs = require("fs");
-            const p = process.argv[1];
-            const d = JSON.parse(fs.readFileSync(p, "utf8"));
-            d.audio = "mixed.wav";
-            d.shots.width = 540; d.shots.height = 960;
-            fs.writeFileSync(p, JSON.stringify(d, null, 1));
-          ' "projects/$PROJ/final.json"
-      - name: Render Storyboard & Cast Sheets
-        if: ${{ inputs.mode == 'storyboard' }}
-        run: |
-          PROJ="${{ steps.proj.outputs.name }}"
-          mkdir -p out
           npx tsx scripts/storyboard.ts "projects/$PROJ"
-          node -e '
-            const fs = require("fs");
-            const p = process.argv[1];
-            const d = JSON.parse(fs.readFileSync(p, "utf8"));
-            d.shots.width = 540; d.shots.height = 960;
-            fs.writeFileSync(p, JSON.stringify(d));
-          ' "projects/$PROJ/storyboard.json"
-          npx remotion render src/index.ts Final "out/${PROJ}_board" --props="projects/$PROJ/storyboard.json" --sequence --image-format=jpeg --gl=swangle --concurrency=2 --timeout=120000
-          python3 scripts/board_sheet.py "projects/$PROJ" "out/${PROJ}_board" "out/${PROJ}_storyboard.jpg"
-          npx tsx scripts/sheet-props.ts "projects/$PROJ" sheet.cast
-          npx remotion still src/index.ts CastSheet "out/${PROJ}_cast.png" --props="projects/$PROJ/sheet.json" --gl=swangle --timeout=120000
-      - name: Render 540p Preview MP4
-        if: ${{ inputs.mode == 'preview' }}
-        run: |
-          PROJ="${{ steps.proj.outputs.name }}"
-          mkdir -p out
-          npx remotion render src/index.ts Final "out/${PROJ}_preview_540p.mp4" --props="projects/$PROJ/final.json" --gl=swangle --concurrency=2 --timeout=120000
-      - name: Upload Storyboard
-        if: ${{ inputs.mode == 'storyboard' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.proj.outputs.name }}-storyboard
-          path: |
-            out/*_storyboard.jpg
-            out/*_cast.png
-            out/*_board/*.jpeg
-      - name: Upload Preview MP4
-        if: ${{ inputs.mode == 'preview' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.proj.outputs.name }}-preview
-          path: out/*.mp4
+          npx remotion render src/index.ts Final out/board \
+            --props="projects/$PROJ/storyboard.json" \
+            --sequence --image-format=jpeg --scale=0.5 --gl=swangle
+          python3 scripts/board_sheet.py "projects/$PROJ" out/board "out/${PROJ}_storyboard.jpg"
 
-  # 4x PARALLEL 1080p FULL RENDER (Finishes in ~1.5-2 hours instead of 7+ hours!)
-  render-full-chunks:
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ep12-storyboard
+          path: |
+            studio/out/*_storyboard.jpg
+            studio/out/board/*.jpeg
+
+  render-chunks:
     if: ${{ inputs.mode == 'full' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 340
     strategy:
       fail-fast: false
       matrix:
         chunk: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
-      - name: Unzip latest package
+
+      - name: Unzip Studio Project
         run: |
-          ZIP_FILE=$(ls -t blocky-studio*.zip 2>/dev/null | head -n 1 || true)
-          if [ -n "$ZIP_FILE" ]; then unzip -oq "$ZIP_FILE" -d .; fi
-      - name: Detect project
-        id: proj
+          ZIP=$(ls -1 *.zip | head -n 1)
+          unzip -q -o "$ZIP" -d studio
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Telugu Fonts & System Deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-lohit-telu fonts-noto-core fontconfig ffmpeg
+          fc-cache -fv
+
+      - name: Install Node & Python Deps
+        working-directory: studio
+        run: |
+          npm install --no-audit --no-fund
+          pip install -q numpy imageio-ffmpeg
+
+      - name: Render 1080p Chunk ${{ matrix.chunk }}
+        working-directory: studio
         run: |
           PROJ="${{ inputs.project }}"
-          if [ -z "$PROJ" ] || [ ! -d "projects/$PROJ" ]; then
-            PROJ=$(ls -1 projects | grep -v '^example$' | head -n 1)
-          fi
-          echo "name=$PROJ" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@v4
-        with: { node-version: 20 }
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.11" }
-      - name: Install dependencies & Telugu fonts
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-lohit-telu fonts-noto-core fontconfig libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64 || sudo apt-get install -y -qq ffmpeg fonts-lohit-telu fonts-noto-core fontconfig libasound2
-          fc-cache -fv >/dev/null 2>&1 || true
-          npm install --no-audit --no-fund
-          python3 -m pip install --quiet numpy
-      - name: Build timeline, mix audio & render 1080p chunk ${{ matrix.chunk }}/4
-        run: |
-          PROJ="${{ steps.proj.outputs.name }}"
-          CHUNK="${{ matrix.chunk }}"
-          mkdir -p public out
+          mkdir -p public/audio out
           npx tsx scripts/build-video.ts "projects/$PROJ"
-          if [ "$CHUNK" = "0" ]; then
-            AUDIO_IN=""
-            for f in "projects/$PROJ/audio/narration.mp3" "projects/$PROJ/audio/narration.wav"; do
-              if [ -f "$f" ]; then AUDIO_IN="$f"; break; fi
-            done
-            python3 scripts/mix_audio.py "$AUDIO_IN" "projects/$PROJ/words.json" out/mixed.wav --sounds "projects/$PROJ/sounds.json"
-            echo "$PROJ" > out/proj_name.txt
-          fi
-          RANGE=$(node -e '
-            const fs = require("fs");
-            const p = process.argv[1];
-            const idx = Number(process.argv[2]);
-            const d = JSON.parse(fs.readFileSync(p, "utf8"));
-            delete d.audio;
-            d.shots.width = 1080; d.shots.height = 1920;
-            fs.writeFileSync(p, JSON.stringify(d));
-            const total = d.shots.shots.reduce((a, s) => a + s.frames, 0);
-            const size = Math.ceil(total / 4);
-            const start = idx * size;
-            const end = Math.min(total - 1, (idx + 1) * size - 1);
-            console.log(`${start}-${end}`);
-          ' "projects/$PROJ/final.json" "$CHUNK")
-          echo "Rendering chunk $CHUNK frames: $RANGE"
-          npx remotion render src/index.ts Final "out/part_${CHUNK}.mp4" --props="projects/$PROJ/final.json" --frames="$RANGE" --muted --gl=swangle --concurrency=2 --timeout=120000
-      - name: Upload chunk ${{ matrix.chunk }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: chunk-${{ matrix.chunk }}
-          path: out/*
+          python3 scripts/mix_audio.py \
+            "projects/$PROJ/audio/narration.mp3" \
+            "projects/$PROJ/words.json" \
+            "public/audio/${PROJ}.wav" \
+            --sounds "projects/$PROJ/sounds.json"
 
-  # Auto-stitch all 4 1080p chunks + mixed audio into ONE final MP4 (takes ~15 seconds!)
+          TOTAL=$(python3 -c "import json; d=json.load(open('projects/$PROJ/final.json')); print(sum(s['frames'] for s in d['shots']['shots']))")
+          CHUNK=${{ matrix.chunk }}
+          PER=$(( (TOTAL + 3) / 4 ))
+          START=$(( CHUNK * PER ))
+          END=$(( START + PER - 1 ))
+          if [ "$END" -ge "$TOTAL" ]; then END=$(( TOTAL - 1 )); fi
+          echo "Rendering chunk $CHUNK: frames $START-$END of $TOTAL"
+
+          npx remotion render src/index.ts Final "out/part_${CHUNK}.mp4" \
+            --props="projects/$PROJ/final.json" \
+            --frames="${START}-${END}" \
+            --muted --gl=swangle
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ep12-chunk-${{ matrix.chunk }}
+          path: |
+            studio/out/part_${{ matrix.chunk }}.mp4
+            studio/public/audio/${{ inputs.project }}.wav
+
   stitch-full-video:
     if: ${{ inputs.mode == 'full' }}
-    needs: render-full-chunks
+    needs: render-chunks
     runs-on: ubuntu-latest
     steps:
-      - name: Download all 4 chunks & audio
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          path: parts
+          pattern: ep12-chunk-*
           merge-multiple: true
-      - name: Stitch 1080p MP4 with audio
-        id: stitch
+          path: stitched
+
+      - name: Lossless FFmpeg Stitch + Audio Mix
+        working-directory: stitched
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-          PROJ=$(cat parts/proj_name.txt | tr -d '\r\n')
-          echo "name=$PROJ" >> "$GITHUB_OUTPUT"
-          printf "file '%s'\n" parts/part_0.mp4 parts/part_1.mp4 parts/part_2.mp4 parts/part_3.mp4 > list.txt
-          mkdir -p final_out
-          ffmpeg -y -f concat -safe 0 -i list.txt -i parts/mixed.wav -c:v copy -c:a aac -b:a 192k -movflags +faststart "final_out/${PROJ}_1080p.mp4"
-          ls -lh "final_out/${PROJ}_1080p.mp4"
-      - name: Upload Final 1080p Video MP4
-        uses: actions/upload-artifact@v4
+          PROJ="${{ inputs.project }}"
+          printf "file '%s'\n" part_0.mp4 part_1.mp4 part_2.mp4 part_3.mp4 > list.txt
+          ffmpeg -y -f concat -safe 0 -i list.txt -i "${PROJ}.wav" \
+            -c:v copy -c:a aac -b:a 192k -shortest "${PROJ}_1080p.mp4"
+          ls -lh "${PROJ}_1080p.mp4"
+
+      - uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.stitch.outputs.name }}-1080p-video
-          path: final_out/*.mp4
+          name: ep12-aura1-1080p-final
+          path: stitched/*_1080p.mp4
