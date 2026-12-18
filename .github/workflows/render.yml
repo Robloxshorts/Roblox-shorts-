@@ -1,162 +1,42 @@
-name: Render Ep12 AURA I
+name: Blender Ep12 POC (4 Frames)
 
 on:
   workflow_dispatch:
-    inputs:
-      mode:
-        description: "storyboard (fast preview) or full (1080p 4x parallel)"
-        required: true
-        default: "storyboard"
-        type: choice
-        options:
-          - storyboard
-          - full
-      project:
-        description: "Project folder name inside projects/"
-        required: true
-        default: "ep12-aura-1"
-        type: string
 
 jobs:
-  storyboard:
-    if: ${{ inputs.mode == 'storyboard' }}
+  render-poc:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
-      - name: Unzip Studio Project
-        run: |
-          ZIP=$(ls -1 *.zip | head -n 1)
-          echo "Unzipping $ZIP"
-          unzip -q -o "$ZIP" -d studio
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Install Telugu Fonts & System Deps
+      - name: Install Blender 4.2.3 LTS & libs
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq fonts-lohit-telu fonts-noto-core fontconfig ffmpeg
-          fc-cache -fv
+          sudo apt-get install -y -qq libx11-6 libxi6 libxrender1 libxxf86vm1 libxfixes3 libgl1 libxkbcommon0 libsm6 ffmpeg
+          curl -sL https://download.blender.org/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz -o blender.tar.xz
+          tar -xf blender.tar.xz
+          sudo mv blender-4.2.3-linux-x64 /opt/blender
+          sudo ln -sf /opt/blender/blender /usr/local/bin/blender
+          blender --version
 
-      - name: Install Node & Python Deps
-        working-directory: studio
+      - name: Unzip POC & Render 4 Cycles Frames
+        env:
+          POC_OUT_DIR: ${{ github.workspace }}/out_poc
+          POC_SAMPLES: "28"
         run: |
-          npm install --no-audit --no-fund
-          pip install -q numpy opencv-python-headless imageio-ffmpeg
+          unzip -o ep12-blender-poc.zip -d poc_work
+          blender --background --python poc_work/ep12_blender_poc.py
+          ffmpeg -y \
+            -i out_poc/01_mountain_village_intro.png \
+            -i out_poc/02_demon_giant_towering.png \
+            -i out_poc/03_flying_tiles_aura_burst.png \
+            -i out_poc/04_aerial_giants_kneel.png \
+            -filter_complex "[0:v][1:v]hstack=inputs=2[top];[2:v][3:v]hstack=inputs=2[bot];[top][bot]vstack=inputs=2" \
+            -q:v 2 out_poc/poc_contact_sheet.jpg
 
-      - name: Build Storyboard & Cast
-        working-directory: studio
-        run: |
-          PROJ="${{ inputs.project }}"
-          mkdir -p public/audio out/board
-          npx tsx scripts/build-video.ts "projects/$PROJ"
-          npx tsx scripts/storyboard.ts "projects/$PROJ"
-          npx remotion render src/index.ts Final out/board \
-            --props="projects/$PROJ/storyboard.json" \
-            --sequence --image-format=jpeg --scale=0.5 --gl=swangle
-          python3 scripts/board_sheet.py "projects/$PROJ" out/board "out/${PROJ}_storyboard.jpg"
-
-      - uses: actions/upload-artifact@v4
+      - name: Upload POC Frames
+        uses: actions/upload-artifact@v4
         with:
-          name: ep12-storyboard
-          path: |
-            studio/out/*_storyboard.jpg
-            studio/out/board/*.jpeg
-
-  render-chunks:
-    if: ${{ inputs.mode == 'full' }}
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        chunk: [0, 1, 2, 3]
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Unzip Studio Project
-        run: |
-          ZIP=$(ls -1 *.zip | head -n 1)
-          unzip -q -o "$ZIP" -d studio
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Install Telugu Fonts & System Deps
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq fonts-lohit-telu fonts-noto-core fontconfig ffmpeg
-          fc-cache -fv
-
-      - name: Install Node & Python Deps
-        working-directory: studio
-        run: |
-          npm install --no-audit --no-fund
-          pip install -q numpy imageio-ffmpeg
-
-      - name: Render 1080p Chunk ${{ matrix.chunk }}
-        working-directory: studio
-        run: |
-          PROJ="${{ inputs.project }}"
-          mkdir -p public/audio out
-          npx tsx scripts/build-video.ts "projects/$PROJ"
-          python3 scripts/mix_audio.py \
-            "projects/$PROJ/audio/narration.mp3" \
-            "projects/$PROJ/words.json" \
-            "public/audio/${PROJ}.wav" \
-            --sounds "projects/$PROJ/sounds.json"
-
-          TOTAL=$(python3 -c "import json; d=json.load(open('projects/$PROJ/final.json')); print(sum(s['frames'] for s in d['shots']['shots']))")
-          CHUNK=${{ matrix.chunk }}
-          PER=$(( (TOTAL + 3) / 4 ))
-          START=$(( CHUNK * PER ))
-          END=$(( START + PER - 1 ))
-          if [ "$END" -ge "$TOTAL" ]; then END=$(( TOTAL - 1 )); fi
-          echo "Rendering chunk $CHUNK: frames $START-$END of $TOTAL"
-
-          npx remotion render src/index.ts Final "out/part_${CHUNK}.mp4" \
-            --props="projects/$PROJ/final.json" \
-            --frames="${START}-${END}" \
-            --muted --gl=swangle
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ep12-chunk-${{ matrix.chunk }}
-          path: |
-            studio/out/part_${{ matrix.chunk }}.mp4
-            studio/public/audio/${{ inputs.project }}.wav
-
-  stitch-full-video:
-    if: ${{ inputs.mode == 'full' }}
-    needs: render-chunks
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: ep12-chunk-*
-          merge-multiple: true
-          path: stitched
-
-      - name: Lossless FFmpeg Stitch + Audio Mix
-        working-directory: stitched
-        run: |
-          PROJ="${{ inputs.project }}"
-          printf "file '%s'\n" part_0.mp4 part_1.mp4 part_2.mp4 part_3.mp4 > list.txt
-          ffmpeg -y -f concat -safe 0 -i list.txt -i "${PROJ}.wav" \
-            -c:v copy -c:a aac -b:a 192k -shortest "${PROJ}_1080p.mp4"
-          ls -lh "${PROJ}_1080p.mp4"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ep12-aura1-1080p-final
-          path: stitched/*_1080p.mp4
+          name: ep12-blender-poc-frames
+          path: out_poc/
