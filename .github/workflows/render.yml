@@ -1,42 +1,167 @@
-name: Blender Ep12 POC (4 Frames)
+name: Render Ep12 Aura v5
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "storyboard (2 min test) or full (1080p video)"
+        required: true
+        default: "storyboard"
+        type: choice
+        options:
+          - storyboard
+          - full
 
 jobs:
-  render-poc:
+  storyboard:
+    if: ${{ github.event.inputs.mode == 'storyboard' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Blender 4.2.3 LTS & libs
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libx11-6 libxi6 libxrender1 libxxf86vm1 libxfixes3 libgl1 libxkbcommon0 libsm6 ffmpeg
-          curl -sL https://download.blender.org/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz -o blender.tar.xz
-          tar -xf blender.tar.xz
-          sudo mv blender-4.2.3-linux-x64 /opt/blender
-          sudo ln -sf /opt/blender/blender /usr/local/bin/blender
-          blender --version
+      - name: Setup Node & Python
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
 
-      - name: Unzip POC & Render 4 Cycles Frames
-        env:
-          POC_OUT_DIR: ${{ github.workspace }}/out_poc
-          POC_SAMPLES: "28"
+      - name: Install Telugu fonts & deps
         run: |
-          unzip -o ep12-blender-poc.zip -d poc_work
-          blender --background --python poc_work/ep12_blender_poc.py
-          ffmpeg -y \
-            -i out_poc/01_mountain_village_intro.png \
-            -i out_poc/02_demon_giant_towering.png \
-            -i out_poc/03_flying_tiles_aura_burst.png \
-            -i out_poc/04_aerial_giants_kneel.png \
-            -filter_complex "[0:v][1:v]hstack=inputs=2[top];[2:v][3:v]hstack=inputs=2[bot];[top][bot]vstack=inputs=2" \
-            -q:v 2 out_poc/poc_contact_sheet.jpg
+          sudo apt-get update
+          sudo apt-get install -y fonts-lohit-telu ffmpeg unzip
+          fc-cache -fv
+          pip install numpy pillow imageio-ffmpeg
 
-      - name: Upload POC Frames
+      - name: Unzip v5 & Build Storyboard
+        run: |
+          mkdir -p work
+          unzip -o blocky-studio-ep12-aura1-v5.zip -d work
+          cd work
+          npm install
+          mkdir -p public/audio out
+          npx tsx scripts/build-video.ts projects/ep12-aura-1
+          python3 scripts/mix_audio.py \
+            projects/ep12-aura-1/audio/narration.mp3 \
+            projects/ep12-aura-1/words.json \
+            public/audio/ep12-aura-1.wav \
+            --sounds projects/ep12-aura-1/sounds.json \
+            --sfx-dir sfx
+          npx tsx scripts/storyboard.ts projects/ep12-aura-1
+          npx remotion render src/index.ts Final out/ep12_board \
+            --props=projects/ep12-aura-1/storyboard.json \
+            --sequence --image-format=jpeg --gl=swangle --concurrency=2
+          python3 scripts/board_sheet.py projects/ep12-aura-1 out/ep12_board out/ep12_storyboard_v5.jpg
+
+      - name: Upload Storyboard
         uses: actions/upload-artifact@v4
         with:
-          name: ep12-blender-poc-frames
-          path: out_poc/
+          name: ep12-v5-storyboard
+          path: |
+            work/out/ep12_storyboard_v5.jpg
+            work/out/ep12_board/*.jpeg
+
+  render-chunks:
+    if: ${{ github.event.inputs.mode == 'full' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Telugu fonts & deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-lohit-telu ffmpeg unzip
+          fc-cache -fv
+          pip install numpy imageio-ffmpeg
+
+      - name: Render Chunk ${{ matrix.chunk }}
+        run: |
+          mkdir -p work
+          unzip -o blocky-studio-ep12-aura1-v5.zip -d work
+          cd work
+          npm install
+          mkdir -p public/audio out
+          npx tsx scripts/build-video.ts projects/ep12-aura-1
+          python3 scripts/mix_audio.py \
+            projects/ep12-aura-1/audio/narration.mp3 \
+            projects/ep12-aura-1/words.json \
+            public/audio/ep12-aura-1.wav \
+            --sounds projects/ep12-aura-1/sounds.json \
+            --sfx-dir sfx
+
+          RANGE=$(python3 - << 'EOF'
+          import json
+          fin = json.load(open("projects/ep12-aura-1/final.json"))
+          total = sum(s["frames"] for s in fin["shots"]["shots"])
+          idx = ${{ matrix.chunk }}
+          size = (total + 3) // 4
+          start = idx * size
+          end = min(total - 1, (idx + 1) * size - 1)
+          print(f"{start}-{end}")
+          EOF
+          )
+          echo "Rendering frames $RANGE"
+          npx remotion render src/index.ts Final out/chunk_${{ matrix.chunk }}.mp4 \
+            --props=projects/ep12-aura-1/final.json \
+            --frames=$RANGE --gl=swangle --concurrency=2 --muted
+
+      - name: Upload Chunk
+        uses: actions/upload-artifact@v4
+        with:
+          name: ep12-chunk-${{ matrix.chunk }}
+          path: work/out/chunk_${{ matrix.chunk }}.mp4
+
+  stitch-full-video:
+    if: ${{ github.event.inputs.mode == 'full' }}
+    needs: render-chunks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg unzip
+          pip install numpy imageio-ffmpeg
+
+      - name: Download All Chunks
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ep12-chunk-*
+          path: chunks
+          merge-multiple: true
+
+      - name: Mix Phonk Audio & Stitch Final 1080p MP4
+        run: |
+          mkdir -p work
+          unzip -o blocky-studio-ep12-aura1-v5.zip -d work
+          cd work
+          npx tsx scripts/build-video.ts projects/ep12-aura-1 || true
+          mkdir -p public/audio
+          python3 scripts/mix_audio.py \
+            projects/ep12-aura-1/audio/narration.mp3 \
+            projects/ep12-aura-1/words.json \
+            public/audio/ep12-aura-1.wav \
+            --sounds projects/ep12-aura-1/sounds.json \
+            --sfx-dir sfx
+
+          cd ..
+          ls -la chunks/
+          printf "file '%s'\n" "$PWD/chunks/chunk_0.mp4" "$PWD/chunks/chunk_1.mp4" "$PWD/chunks/chunk_2.mp4" "$PWD/chunks/chunk_3.mp4" > list.txt
+          ffmpeg -y -f concat -safe 0 -i list.txt -c copy video_silent.mp4
+          ffmpeg -y -i video_silent.mp4 -i work/public/audio/ep12-aura-1.wav \
+            -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 192k -shortest \
+            LucklessBunny_Ep12_AURA1_v5_1080p.mp4
+
+      - name: Upload Final 1080p Video
+        uses: actions/upload-artifact@v4
+        with:
+          name: LucklessBunny_Ep12_AURA1_v5_1080p
+          path: LucklessBunny_Ep12_AURA1_v5_1080p.mp4
