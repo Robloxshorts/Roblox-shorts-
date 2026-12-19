@@ -29,8 +29,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y fonts-lohit-telu ffmpeg unzip
           fc-cache -fv
-          pip install numpy pillow imageio-ffmpeg
-
+          pip install numpy pillow imageio-ffmpeg opencv-python-headless
       - name: Unzip v5 & Build Storyboard
         run: |
           mkdir -p work
